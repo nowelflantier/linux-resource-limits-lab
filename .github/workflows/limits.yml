@@ -1,0 +1,29 @@
+name: Linux resource limits
+on: push
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check CPU, timeout, group cleanup and memory containment
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs
+          sudo systemd-run --unit=lab-cpu -p CPUQuota=25% -p MemoryMax=64M -p RuntimeMaxSec=12s -p TimeoutStopSec=2s -p KillMode=control-group /bin/bash -c 'yes >/dev/null & wait'
+          cg="/sys/fs/cgroup$(systemctl show -p ControlGroup --value lab-cpu.service)"
+          read -r quota period < "$cg/cpu.max"
+          test "$(( quota * 4 ))" -eq "$period"
+          test "$(cat "$cg/memory.max")" -eq 67108864
+          sleep 4
+          cat "$cg/cpu.stat"
+          awk '$1=="nr_throttled" && $2>0 {ok=1} END{exit !ok}' "$cg/cpu.stat"
+          pids=$(cat "$cg/cgroup.procs")
+          test "$(wc -w <<< "$pids")" -ge 2
+          timeout 20 bash -c 'until test "$(systemctl show -p Result --value lab-cpu.service)" = timeout; do sleep 1; done'
+          for pid in $pids; do test ! -e "/proc/$pid"; done
+          sudo systemd-run --unit=lab-memory -p MemoryMax=64M -p MemorySwapMax=0 -p RuntimeMaxSec=15s /usr/bin/python3 -c 'import time; time.sleep(2); x=bytearray(96*1024*1024); time.sleep(20)'
+          timeout 20 bash -c 'until test "$(systemctl show -p Result --value lab-memory.service)" = oom-kill; do sleep 1; done'
+          systemctl show lab-cpu.service lab-memory.service -p Id -p Result -p CPUUsageNSec -p MemoryPeak
