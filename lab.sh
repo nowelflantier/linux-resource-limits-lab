@@ -37,11 +37,13 @@ sudo ip addr add 192.0.2.1/30 dev labhost
 sudo ip link set labhost up
 sudo ip -n labprobe addr add 192.0.2.2/30 dev labpeer
 sudo ip -n labprobe link set labpeer up
-ssh-keyscan -T 2 192.0.2.1 > "$RUNNER_TEMP/known_hosts"
+sudo ip -n labprobe link set lo up
+sudo ip netns exec labprobe ssh-keyscan -T 2 192.0.2.1 > "$RUNNER_TEMP/known_hosts"
 probe() {
   local start=$SECONDS
-  if ! sudo ip netns exec labprobe timeout 3 ssh -i "$RUNNER_TEMP/probe-key" -o BatchMode=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o StrictHostKeyChecking=yes "$USER@192.0.2.1" "$RUNNER_TEMP/probe-services.sh"; then
+  if ! sudo ip netns exec labprobe timeout 3 ssh -v -o IPQoS=none -o IdentitiesOnly=yes -i "$RUNNER_TEMP/probe-key" -o BatchMode=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o StrictHostKeyChecking=yes "$USER@192.0.2.1" "$RUNNER_TEMP/probe-services.sh"; then
     echo "::error::Availability probe failed"
+    sudo journalctl -u ssh -n 15 --no-pager || true
     sudo systemctl stop "${units[@]}" || true
     return 1
   fi
