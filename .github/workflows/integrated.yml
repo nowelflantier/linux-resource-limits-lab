@@ -1,0 +1,19 @@
+name: Integrated Linux lab
+on:
+  push:
+    paths:
+      - lab.sh
+      - .github/workflows/integrated.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: bash -n lab.sh
+      - run: bash lab.sh
