@@ -12,13 +12,18 @@ trap cleanup EXIT
 export PAPERCLIP_HOME="$RUNNER_TEMP/pc"
 echo "Installing fixed Paperclip release"
 timeout 120 npm install --prefix "$RUNNER_TEMP/pc-install" --no-audit --no-fund --fetch-retries=1 paperclipai@2026.1207.0
-echo "Configuring Paperclip"
-timeout 90 "$RUNNER_TEMP/pc-install/node_modules/.bin/paperclipai" onboard --yes </dev/null
-echo "Starting Paperclip"
+echo "Starting Paperclip with automatic local onboarding"
 "$RUNNER_TEMP/pc-install/node_modules/.bin/paperclipai" run > "$RUNNER_TEMP/pc.log" 2>&1 &
 pcpid=$!
-if ! timeout 100 bash -c 'until curl -fsS --max-time 2 http://127.0.0.1:3100/api/companies >/dev/null 2>&1; do sleep 2; done'; then tail -30 "$RUNNER_TEMP/pc.log"; exit 1; fi
-curl -fsS --max-time 3 -H 'Content-Type: application/json' -d '{"name":"Synthetic lab"}' http://127.0.0.1:3100/api/companies >/dev/null
+if ! timeout 100 bash -c 'until curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:3100/api/health >/dev/null 2>&1; do sleep 2; done'; then tail -30 "$RUNNER_TEMP/pc.log"; exit 1; fi
+cat > "$RUNNER_TEMP/probe-services.sh" <<'PROBE'
+#!/usr/bin/env bash
+set -euo pipefail
+curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:3100/api/health >/dev/null
+PGPASSWORD=paperclip PGCONNECT_TIMEOUT=2 psql -w -h 127.0.0.1 -p 54329 -U paperclip -d paperclip -Atqc 'select count(*) from companies' >/dev/null
+PROBE
+chmod 700 "$RUNNER_TEMP/probe-services.sh"
+"$RUNNER_TEMP/probe-services.sh"
 sudo systemctl start ssh
 ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/probe-key"
 mkdir -p ~/.ssh
@@ -35,7 +40,7 @@ sudo ip -n labprobe link set labpeer up
 ssh-keyscan -T 2 192.0.2.1 > "$RUNNER_TEMP/known_hosts"
 probe() {
   local start=$SECONDS
-  if ! sudo ip netns exec labprobe timeout 3 ssh -i "$RUNNER_TEMP/probe-key" -o BatchMode=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o StrictHostKeyChecking=yes "$USER@192.0.2.1" 'curl -fsS --max-time 2 http://127.0.0.1:3100/api/companies | grep -q "Synthetic lab"'; then
+  if ! sudo ip netns exec labprobe timeout 3 ssh -i "$RUNNER_TEMP/probe-key" -o BatchMode=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o StrictHostKeyChecking=yes "$USER@192.0.2.1" "$RUNNER_TEMP/probe-services.sh"; then
     echo "::error::Availability probe failed"
     sudo systemctl stop "${units[@]}" || true
     return 1
