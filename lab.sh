@@ -12,10 +12,8 @@ trap cleanup EXIT
 export PAPERCLIP_HOME="$RUNNER_TEMP/pc"
 echo "Installing fixed Paperclip release"
 timeout 120 npm install --prefix "$RUNNER_TEMP/pc-install" --no-audit --no-fund --fetch-retries=1 paperclipai@2026.1207.0
-echo "Configuring Paperclip"
-timeout 90 "$RUNNER_TEMP/pc-install/node_modules/.bin/paperclipai" onboard --yes </dev/null
-echo "Starting Paperclip"
-"$RUNNER_TEMP/pc-install/node_modules/.bin/paperclipai" run > "$RUNNER_TEMP/pc.log" 2>&1 &
+echo "Starting Paperclip via onboarding"
+"$RUNNER_TEMP/pc-install/node_modules/.bin/paperclipai" onboard --yes </dev/null > "$RUNNER_TEMP/pc.log" 2>&1 &
 pcpid=$!
 if ! timeout 100 bash -c 'until curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:3100/api/health >/dev/null 2>&1; do sleep 2; done'; then tail -30 "$RUNNER_TEMP/pc.log"; exit 1; fi
 cat > "$RUNNER_TEMP/probe-services.sh" <<'PROBE'
