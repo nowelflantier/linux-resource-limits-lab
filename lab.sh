@@ -10,10 +10,12 @@ cleanup() {
 }
 trap cleanup EXIT
 export PAPERCLIP_HOME="$RUNNER_TEMP/pc"
-npx --yes paperclipai@2026.1207.0 onboard --yes > "$RUNNER_TEMP/onboard.log" 2>&1
-npx --yes paperclipai@2026.1207.0 run > "$RUNNER_TEMP/pc.log" 2>&1 &
+echo "Installing fixed Paperclip release"
+timeout 120 npm install --prefix "$RUNNER_TEMP/pc-install" --no-audit --no-fund --fetch-retries=1 paperclipai@2026.1207.0
+echo "Starting Paperclip with automatic local onboarding"
+"$RUNNER_TEMP/pc-install/node_modules/.bin/paperclipai" run > "$RUNNER_TEMP/pc.log" 2>&1 &
 pcpid=$!
-if ! timeout 100 bash -c 'until curl -fsS --max-time 2 http://127.0.0.1:3100/api/companies; do sleep 2; done'; then tail -30 "$RUNNER_TEMP/pc.log"; exit 1; fi
+if ! timeout 100 bash -c 'until curl -fsS --max-time 2 http://127.0.0.1:3100/api/companies >/dev/null 2>&1; do sleep 2; done'; then tail -30 "$RUNNER_TEMP/pc.log"; exit 1; fi
 curl -fsS --max-time 3 -H 'Content-Type: application/json' -d '{"name":"Synthetic lab"}' http://127.0.0.1:3100/api/companies >/dev/null
 sudo systemctl start ssh
 ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/probe-key"
